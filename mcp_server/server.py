@@ -19,6 +19,16 @@ mm; every design tool also accepts a full JSON spec (kirigami/spec.py) instead.
 
 Tools report problems with the input as {"ok": false, "errors": [...]} (or "problems" for
 check_design) rather than raising, so an assistant can read and fix them.
+
+What the server tells an assistant can be limited, for experiments on what a model knows by
+itself. --knowledge none serves the tools only; notation, the default, adds the notation and the
+spec format (kirismiles://notation-short, kirismiles://notation, kirismiles://spec-format); guide
+also adds the design guide (kirismiles://design-guide), rules of thumb fitted to the stored runs
+that change as more data come in, so it is served only when asked for. read_guide(page) returns the same
+pages for clients that do not show resources. --blind hides stored results: list_samples,
+list_runs and find_runs are left out, start_simulation never reuses a stored run, and the job
+and run tools see only what this server made. An assistant that can read the files of this
+checkout can still read everything: give it the MCP endpoint only.
 """
 from __future__ import annotations
 
@@ -44,25 +54,100 @@ RUNS = jobs.RUNS
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
 
-INSTRUCTIONS = """\
-Kirigami sheets: design cut patterns, check them, and simulate how they deform when stretched.
+KNOWLEDGE = ("none", "notation", "guide")    # what the server tells an assistant, least to most
 
-- Write designs as KiriSMILES strings (read the kirismiles://notation resource first), e.g.
-  P5x45S1/2O0[V42@0,0]N18E3 for the classic alternating pattern. Lengths are in mm; the sheet
-  is L x W (default 120 x 60), clamped at x = 0 and pulled at x = L.
-- Always run check_design before simulating: it is instant, and the solver needs a valid design.
-- preview_design shows the pattern as an image.
-- import_cut_file turns a laser-cut file (SVG or DXF) into a string; export_mesh writes the
-  finite element mesh of a design for other codes (gmsh, Abaqus, Nastran, VTK, XDMF).
-- buckle takes seconds; start_simulation takes minutes and returns a job id. Follow it with
-  wait_for_job or job_status, then show_run to see the result.
-- Results are stored by design. find_runs lists the stored simulations of a design, and
-  start_simulation returns a stored result instead of solving again when one matches exactly.
-- The machine runs one solve at a time; a new job waits for the current one. Simulation tools
-  need Docker running.
-"""
+# The help pages each knowledge level serves: name -> (file or None for the spec format, description)
+PAGES: dict[str, tuple[str | None, str]] = {
+    "notation-short": ("mcp_server/notation_short.md", "The KiriSMILES notation on one page"),
+    "notation": ("KIRISMILES.md", "The KiriSMILES notation: pieces, operations, lattice form, grammar"),
+    "spec-format": (None, "The JSON spec format: sheet, material, pattern, mesh, load, defaults"),
+    "design-guide": ("mcp_server/design_guide.md",
+                     "What the numbers mean and which way each part of a design moves them"),
+}
+LEVEL_PAGES = {"none": (), "notation": ("notation-short", "notation", "spec-format"),
+               "guide": ("notation-short", "notation", "spec-format", "design-guide")}
 
-server = MCPServer("kirismiles", instructions=INSTRUCTIONS)
+
+def instructions(knowledge: str = "notation", blind: bool = False) -> str:
+    """What the server tells an assistant when it connects, for a knowledge level and blind mode."""
+    lines = ["Kirigami sheets: design cut patterns, check them, and simulate how they deform when "
+             "stretched.", ""]
+    if knowledge == "none":
+        lines.append("- Designs are written as KiriSMILES strings. Lengths are in mm; the sheet is "
+                     "L x W (default 120 x 60), clamped at x = 0 and pulled at x = L.")
+    else:
+        lines += ["- Write designs as KiriSMILES strings (read the kirismiles://notation-short "
+                  "resource first; kirismiles://notation is the full reference), e.g.",
+                  "  P5x45S1/2O0[V42@0,0]N18E3 for the classic alternating pattern. Lengths are in "
+                  "mm; the sheet",
+                  "  is L x W (default 120 x 60), clamped at x = 0 and pulled at x = L."]
+    if knowledge == "guide":
+        lines.append("- Before designing for a target, read kirismiles://design-guide: what the "
+                     "numbers mean and which way each part of a design moves them.")
+    if knowledge != "none":
+        lines.append("- If your client does not show resources, read_guide(page) returns the same "
+                     "pages.")
+    lines += [
+        "- Always run check_design before simulating: it is instant, and the solver needs a valid "
+        "design.",
+        "- preview_design shows the pattern as an image.",
+        "- import_cut_file turns a laser-cut file (SVG or DXF) into a string; export_mesh writes the",
+        "  finite element mesh of a design for other codes (gmsh, Abaqus, Nastran, VTK, XDMF).",
+        "- buckle takes seconds; start_simulation takes minutes and returns a job id. Follow it with",
+        "  wait_for_job or job_status, then show_run to see the result."]
+    if blind:
+        lines.append("- Stored results are not available: every design is solved afresh, and the "
+                     "job and run tools see only the work of this server.")
+    else:
+        lines += ["- Results are stored by design. find_runs lists the stored simulations of a "
+                  "design, and",
+                  "  start_simulation returns a stored result instead of solving again when one "
+                  "matches exactly."]
+    lines += ["- The machine runs one solve at a time; a new job waits for the current one. "
+              "Simulation tools", "  need Docker running."]
+    return "\n".join(lines) + "\n"
+
+
+INSTRUCTIONS = instructions()                # the default: the notation, stored results included
+
+# Tools register here and are added to a server by build(), which leaves the stored-results
+# tools out in blind mode.
+_TOOLS: list[tuple[Any, dict[str, Any], bool]] = []
+
+
+def tool(stored: bool = False, **kwargs: Any) -> Any:
+    """Decorator: register a tool for build(); stored=True for tools that read stored results."""
+    def add(fn: Any) -> Any:
+        _TOOLS.append((fn, kwargs, stored))
+        return fn
+    return add
+
+
+class _Mode:
+    """The server's knowledge level and blind mode, and the jobs and runs it made (which are all
+    that the job and run tools see in blind mode)."""
+
+    def __init__(self) -> None:
+        self.knowledge = "notation"
+        self.blind = False
+        self.jobs: set[str] = set()
+        self.runs: set[str] = set()
+
+    def made(self, run: str | None = None, job: str | None = None) -> None:
+        """Remember a run folder or a job this server created."""
+        if run:
+            self.runs.add(run)
+        if job:
+            self.jobs.add(job)
+
+    def hides_job(self, job_id: str) -> bool:
+        return self.blind and job_id not in self.jobs
+
+    def hides_run(self, name: str) -> bool:
+        return self.blind and name not in self.runs
+
+
+MODE = _Mode()
 _runner: jobs.Runner | None = None
 _runner_lock = threading.Lock()
 MAX_WAIT_S = 300.0                          # wait_for_job never blocks a session longer
@@ -98,7 +183,8 @@ def make_spec(code: str | None = None, L: float = 120.0, W: float = 60.0, spec: 
             raise ValueError(f"spec[{key!r}] must be an object")
         section.update(val)
     spec = S.load(spec)
-    spec["name"] = jobs.safe_name(spec["name"])
+    # a blind server writes only to new folders, so show_run never shows an older run's files
+    spec["name"] = (jobs.unique_name if MODE.blind else jobs.safe_name)(spec["name"])
     return spec
 
 
@@ -193,7 +279,7 @@ def last_frame(gif_path: Path) -> bytes:
 
 # -------------------------------------------------------------- design tools
 
-@server.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def check_design(code: str, L: float = 120.0, W: float = 60.0, min_gap: float = 1.0) -> dict[str, Any]:
     """Check a KiriSMILES design on an L x W mm sheet: instant.
 
@@ -214,7 +300,7 @@ def check_design(code: str, L: float = 120.0, W: float = 60.0, min_gap: float = 
             "geometry_key": ks.geometry_key(pat, L, W), "counts": counts(pat)}
 
 
-@server.tool(annotations=READ_ONLY, structured_output=False)
+@tool(annotations=READ_ONLY, structured_output=False)
 def preview_design(code: str | None = None, L: float = 120.0, W: float = 60.0,
                    spec: dict[str, Any] | None = None) -> list[str | Image]:
     """Draw a design as an image: grey sheet, red cuts, white holes, blue clamped (left) and
@@ -227,7 +313,7 @@ def preview_design(code: str | None = None, L: float = 120.0, W: float = 60.0,
             Image(data=render(pat, Ls, Ws, label), format="png")]
 
 
-@server.tool(annotations=READ_ONLY)
+@tool(stored=True, annotations=READ_ONLY)
 def list_samples() -> list[dict[str, Any]]:
     """The example designs in specs/: name, sheet size, and how the pattern is made."""
     out: list[dict[str, Any]] = []
@@ -244,7 +330,7 @@ def list_samples() -> list[dict[str, Any]]:
     return out
 
 
-@server.tool(annotations=WRITES)
+@tool(annotations=WRITES)
 def export_cut_files(code: str | None = None, L: float = 120.0, W: float = 60.0,
                      spec: dict[str, Any] | None = None, name: str | None = None) -> dict[str, Any]:
     """Write laser-cut files (SVG and DXF) for a design to results/runs/<name>/.
@@ -266,12 +352,13 @@ def export_cut_files(code: str | None = None, L: float = 120.0, W: float = 60.0,
         X.write_svg(paths, Ls, Ws, d / "cut.svg")
         X.write_dxf(paths, d / "cut.dxf")
         res = {"ok": True, "n_paths": len(paths)}
+    MODE.made(run=sp["name"])
     if res.get("ok"):
         res["files"] = [f"results/runs/{sp['name']}/cut.svg", f"results/runs/{sp['name']}/cut.dxf"]
     return res
 
 
-@server.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def import_cut_file(path: str | None = None, content: str | None = None, fmt: str = "svg",
                     L: float | None = None, W: float | None = None, tol: float = 0.01,
                     digits: int = 3, min_gap: float = 0.5) -> dict[str, Any]:
@@ -308,7 +395,7 @@ def import_cut_file(path: str | None = None, content: str | None = None, fmt: st
             "problems": ks.check(r["code"], r["L"], r["W"], min_gap=min_gap), **rep}
 
 
-@server.tool(annotations=WRITES)
+@tool(annotations=WRITES)
 def export_mesh(code: str | None = None, L: float = 120.0, W: float = 60.0,
                 spec: dict[str, Any] | None = None, name: str | None = None) -> dict[str, Any]:
     """Write the finite element mesh of a design, exactly as the solver uses it, to
@@ -319,12 +406,13 @@ def export_mesh(code: str | None = None, L: float = 120.0, W: float = 60.0,
     errs = S.validate(sp)
     if errs:
         return {"ok": False, "errors": errs}
+    MODE.made(run=sp["name"])
     return jobs.run_now("mesh", sp)
 
 
 # ------------------------------------------------------------ solver tools
 
-@server.tool(annotations=WRITES)
+@tool(annotations=WRITES)
 def buckle(code: str | None = None, L: float = 120.0, W: float = 60.0,
            spec: dict[str, Any] | None = None, thickness_mm: float | None = None,
            name: str | None = None) -> dict[str, Any]:
@@ -336,10 +424,11 @@ def buckle(code: str | None = None, L: float = 120.0, W: float = 60.0,
     errs = S.validate(sp)
     if errs:
         return {"ok": False, "errors": errs}
+    MODE.made(run=sp["name"])
     return jobs.run_now("buckle", sp)
 
 
-@server.tool(annotations=WRITES)
+@tool(annotations=WRITES)
 def start_simulation(code: str | None = None, L: float = 120.0, W: float = 60.0,
                      spec: dict[str, Any] | None = None, max_stretch: float = 0.1,
                      steps: int = 40, pre_steps: int = 1, thickness_mm: float | None = None,
@@ -358,7 +447,7 @@ def start_simulation(code: str | None = None, L: float = 120.0, W: float = 60.0,
     see the result. Jobs run one at a time and keep running if this session ends.
     If a completed run of the same design (same geometry key) with the same sheet, material,
     mesh, boundary and load is already stored, it is returned instead (reused: true) and
-    nothing is solved; pass reuse=False to solve again."""
+    nothing is solved; pass reuse=False to solve again (a blind server always solves again)."""
     if not 0 < max_stretch <= 0.6:
         return {"ok": False, "errors": ["max_stretch is Delta/L and must be in (0, 0.6]"]}
     if steps < 1:
@@ -377,7 +466,7 @@ def start_simulation(code: str | None = None, L: float = 120.0, W: float = 60.0,
     errs = S.validate(sp)
     if errs:
         return {"ok": False, "errors": errs}
-    if reuse:
+    if reuse and not MODE.blind:
         for r in jobs.find_runs(sp):
             if r["completed"] and r["same_settings"]:
                 return {"ok": True, "reused": True, "state": "done", **r,
@@ -386,18 +475,19 @@ def start_simulation(code: str | None = None, L: float = 120.0, W: float = 60.0,
     why = jobs.docker_ok()
     if why:
         return {"ok": False, "errors": [why]}
-    job = runner().submit(sp)
+    job = runner().submit(sp, unique=not MODE.blind)      # a blind spec already has a new name
+    MODE.made(run=job["name"], job=job["id"])
     return {"ok": True, "reused": False, **summarize(job)}
 
 
-@server.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def job_status(job_id: str) -> dict[str, Any]:
     """A simulation job's state (queued, running, done, failed, cancelled, interrupted),
     progress, and when done its key results and files."""
-    return summarize(runner().get(job_id))
+    return summarize(None if MODE.hides_job(job_id) else runner().get(job_id))
 
 
-@server.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def wait_for_job(job_id: str, timeout_s: float = 120.0) -> dict[str, Any]:
     """Wait up to timeout_s seconds (0 to 300) for a job to finish, then report its
     status. Saves repeated job_status calls while a simulation runs."""
@@ -405,29 +495,34 @@ def wait_for_job(job_id: str, timeout_s: float = 120.0) -> dict[str, Any]:
     limit = min(max(float(timeout_s), 0.0), MAX_WAIT_S)
     t0 = time.time()
     while True:
-        job = runner().get(job_id)
+        job = None if MODE.hides_job(job_id) else runner().get(job_id)
         if job is None or job["state"] not in jobs.ACTIVE or time.time() - t0 >= limit:
             return summarize(job)
         time.sleep(min(5.0, max(limit - (time.time() - t0), 0.1)))
 
 
-@server.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True,
+@tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True,
                                       open_world_hint=False))
 def cancel_job(job_id: str) -> dict[str, Any]:
     """Stop a queued or running simulation. Steps already solved stay in history.npz."""
-    return summarize(runner().cancel(job_id))
+    return summarize(None if MODE.hides_job(job_id) else runner().cancel(job_id))
 
 
-@server.tool(annotations=READ_ONLY)
+@tool(annotations=READ_ONLY)
 def list_jobs(limit: int = 20) -> list[dict[str, Any]]:
-    """Recent simulation jobs from every front end (this server, the web app, scripts);
-    limit from 1 to 200."""
-    return [summarize(j) for j in runner().list(min(max(int(limit), 1), 200))]
+    """Recent simulation jobs from every front end (this server, the web app, scripts; a blind
+    server lists only its own); limit from 1 to 200."""
+    limit = min(max(int(limit), 1), 200)
+    if MODE.blind:
+        own = [runner().get(j) for j in MODE.jobs]
+        found = sorted((j for j in own if j), key=lambda j: j.get("created", 0), reverse=True)
+        return [summarize(j) for j in found[:limit]]
+    return [summarize(j) for j in runner().list(limit)]
 
 
 # ------------------------------------------------------------------ results
 
-@server.tool(annotations=READ_ONLY)
+@tool(stored=True, annotations=READ_ONLY)
 def list_runs(limit: int = 20) -> list[dict[str, Any]]:
     """Finished simulations in results/runs/, newest first: name, status and key numbers;
     limit from 1 to 200."""
@@ -448,7 +543,7 @@ def list_runs(limit: int = 20) -> list[dict[str, Any]]:
     return out
 
 
-@server.tool(annotations=READ_ONLY)
+@tool(stored=True, annotations=READ_ONLY)
 def find_runs(code: str | None = None, L: float = 120.0, W: float = 60.0,
               spec: dict[str, Any] | None = None) -> dict[str, Any]:
     """Stored simulations of this design, found by its geometry key, so the same design
@@ -462,10 +557,16 @@ def find_runs(code: str | None = None, L: float = 120.0, W: float = 60.0,
     return {"ok": True, "geometry_key": jobs.design_key(sp), "runs": runs}
 
 
-@server.tool(annotations=READ_ONLY, structured_output=False)
+@tool(annotations=READ_ONLY, structured_output=False)
 def show_run(name: str) -> list[str | Image]:
-    """A finished run: its summary, the final deformed shape, and the stress-strain plot."""
-    d = run_dir(name)
+    """A finished run: its summary, the final deformed shape, and the stress-strain plot.
+    A blind server shows only the runs it made."""
+    try:
+        if MODE.hides_run(name):
+            raise ValueError(f"no run named {name!r}")
+        d = run_dir(name)
+    except ValueError as e:                         # answered as text, so the assistant can read it
+        return [str(e)]
     out: list[str | Image] = []
     if (d / "summary.json").exists():
         s = _read_summary(d)
@@ -490,18 +591,55 @@ def show_run(name: str) -> list[str | Image]:
     return out or [f"run {name} has no results yet"]
 
 
-# ---------------------------------------------------------------- resources
+# ------------------------------------------------------------ help pages
 
-@server.resource("kirismiles://notation", mime_type="text/markdown",
-              description="The KiriSMILES notation: pieces, operations, lattice form, grammar")
-def notation() -> str:
-    return (ROOT / "KIRISMILES.md").read_text(encoding="utf-8")
+def page_text(page: str) -> str:
+    """The text of a help page (PAGES)."""
+    path, _ = PAGES[page]
+    if path is None:
+        return (S.__doc__ or "") + "\nDefaults: " + json.dumps(S.DEFAULTS)
+    return (ROOT / path).read_text(encoding="utf-8")
 
 
-@server.resource("kirismiles://spec-format", mime_type="text/plain",
-              description="The JSON spec format: sheet, material, pattern, mesh, load, defaults")
-def spec_format() -> str:
-    return (S.__doc__ or "") + "\nDefaults: " + json.dumps(S.DEFAULTS)
+def read_guide(page: str) -> str:
+    """A help page by name; the pages this server offers are listed in the tool's description."""
+    pages = LEVEL_PAGES[MODE.knowledge]
+    if page not in pages:
+        return f"no page {page!r}; the pages are: {', '.join(pages)}"
+    return page_text(page)
+
+
+def _resource(page: str) -> Any:
+    """A resource function returning one help page."""
+    def read() -> str:
+        return page_text(page)
+    read.__name__ = page.replace("-", "_")
+    return read
+
+
+def build(knowledge: str = "notation", blind: bool = False) -> MCPServer:
+    """The server for a knowledge level (KNOWLEDGE: none = tools only, notation = also the
+    notation and the spec format (the default), guide = also the design guide) and blind mode (no stored
+    results: the stored-results tools are left out, nothing is reused, and the job and run tools
+    see only this server's work). Raises ValueError for an unknown level."""
+    if knowledge not in KNOWLEDGE:
+        raise ValueError(f"the knowledge level must be one of {', '.join(KNOWLEDGE)}, not {knowledge!r}")
+    MODE.knowledge, MODE.blind = knowledge, blind
+    srv = MCPServer("kirismiles", instructions=instructions(knowledge, blind))
+    for fn, kwargs, stored in _TOOLS:
+        if not (blind and stored):
+            srv.tool(**kwargs)(fn)
+    pages = LEVEL_PAGES[knowledge]
+    for page in pages:
+        path, desc = PAGES[page]
+        srv.resource(f"kirismiles://{page}", description=desc,
+                     mime_type="text/plain" if path is None else "text/markdown")(_resource(page))
+    if pages:
+        srv.tool(annotations=READ_ONLY,
+                 description="Read a help page, the same text as the kirismiles:// resources, for "
+                             "clients that do not show resources. Pages: "
+                             + "; ".join(f"{p} ({PAGES[p][1]})" for p in pages))(read_guide)
+    return srv
 
 
 def _port(text: str) -> int:
@@ -523,7 +661,14 @@ if __name__ == "__main__":
     ap.add_argument("--host", default="127.0.0.1",
                     help="address to listen on (no authentication: trusted networks only)")
     ap.add_argument("--port", type=_port, default=8765)
+    ap.add_argument("--knowledge", choices=KNOWLEDGE, default="notation",
+                    help="what the server tells an assistant: none (tools only), notation (also the "
+                         "notation and the spec format; default) or guide (also the design guide)")
+    ap.add_argument("--blind", action="store_true",
+                    help="no stored results: leave out list_samples, list_runs and find_runs, "
+                         "never reuse a stored run, and show only this server's jobs and runs")
     a = ap.parse_args()
+    server = build(a.knowledge, a.blind)
     if a.http:
         server.run(transport="streamable-http", host=a.host, port=a.port)
     else:

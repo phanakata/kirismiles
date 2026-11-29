@@ -513,6 +513,13 @@ To keep one server running for several clients, start it with
 authentication, so keep it on your own machine or a trusted network. [`TOOLS.md`](TOOLS.md#mcp-server-kirigami-tools-for-ai-assistants)
 lists every tool and explains how jobs are run.
 
+The server points an assistant to a one-page version of the notation. With `--knowledge guide`
+it also serves a [design guide](mcp_server/design_guide.md) for assistants with no background in
+mechanics: what the numbers mean and which way each part of a design moves them, fitted to the
+stored runs, so it changes as more designs are simulated. For experiments on what a model knows
+by itself, `--knowledge none` withholds every help page and `--blind` withholds the stored
+results ([details](TOOLS.md#limiting-what-the-assistant-is-told-experiments)).
+
 ## How to get involved
 
 Kirigami informatics needs more than one group's designs. Ways to help:
@@ -604,6 +611,7 @@ kirigami/kirchhoff_bend.py  corrected bending for MuJoCo (discrete Kirchhoff pla
 scripts/kirigami_cli.py  one JSON-in/JSON-out entry point for people and agents
 webapp/                local web app (server.py + static/index.html): samples, editor, run, GIF
 mcp_server/server.py   MCP server: the tools for AI assistants (registered in .mcp.json)
+mcp_server/notation_short.md, design_guide.md  its help pages for assistants
 scripts/               paper-reproduction drivers, plotting, GIF rendering
 specs/                 example design specs
 specs/rs_thickness/    rotating-squares validation runs (thickness, loading, hinge width)

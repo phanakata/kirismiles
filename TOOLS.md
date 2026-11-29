@@ -238,10 +238,20 @@ tools need Docker running.
 | `cancel_job`, `list_jobs` | instant | stop a job; recent jobs from every front end |
 | `list_runs`, `show_run` | instant | finished runs; a run's summary, final shape and stress–strain plot |
 | `find_runs` | instant | stored simulations of this design, found by its geometry key (so the same design written another way, or mirrored, is found too), with their thickness, boundary and whether they completed |
+| `read_guide` | instant | a help page by name, the same text as the resources below, for clients that do not show resources |
 
 Every design tool takes a KiriSMILES string with the sheet size (`code`, `L`, `W`) or a full JSON
-spec (`spec`). Two resources hold the reference material: `kirismiles://notation` (this
-repository's `KIRISMILES.md`) and `kirismiles://spec-format`.
+spec (`spec`). Three resources hold the reference material, and a fourth is served on request:
+
+| Resource | What it holds |
+|---|---|
+| `kirismiles://notation-short` | the notation on one page ([`mcp_server/notation_short.md`](mcp_server/notation_short.md)) |
+| `kirismiles://notation` | the full notation (this repository's `KIRISMILES.md`) |
+| `kirismiles://spec-format` | the JSON spec format and its defaults |
+| `kirismiles://design-guide` | only with `--knowledge guide`: for assistants that know no mechanics, what the numbers mean, which way each part of a design moves them, and how to spend the solver's time ([`mcp_server/design_guide.md`](mcp_server/design_guide.md)). Its rules of thumb are fitted to the stored runs and change as more designs are simulated, so it is not served by default |
+
+The server's instructions, which an assistant receives when it connects, point to the pages it
+serves.
 
 A typical request is *"design a pattern of staggered slits on a 120 × 60 mm sheet, check it, and
 simulate it to 10 % stretch"*. The assistant writes the string, runs `check_design` and
@@ -253,6 +263,28 @@ run of the same design (same geometry key) with the same sheet, material, mesh, 
 load. If there is one, it returns that run at once, marked `"reused": true`, and nothing is
 solved; pass `reuse=False` to solve again. `find_runs` lists every stored run of a design,
 including those with other settings.
+
+### Limiting what the assistant is told (experiments)
+
+To test what a model can work out by itself, the server can withhold its help pages and the
+stored results:
+
+```bash
+python mcp_server/server.py --knowledge none       # tools only: no help pages, no read_guide
+python mcp_server/server.py --knowledge notation   # also the notation and the spec format (the default)
+python mcp_server/server.py --knowledge guide      # also the design guide
+python mcp_server/server.py --blind                # no stored results (combines with --knowledge)
+```
+
+`--blind` leaves out `list_samples`, `list_runs` and `find_runs`; `start_simulation` never
+reuses a stored run; every run is written to a new folder; and `job_status`, `list_jobs` and
+`show_run` see only the jobs and runs of this server. Both options also change the instructions
+the server sends, so they never mention what is withheld.
+
+These options limit only what the MCP server offers. An assistant that can read the files of
+this checkout (Claude Code started in it, for example) can still open the guide, `KIRISMILES.md`
+or `results/` directly. For an experiment, run the server over HTTP (below) and give the
+assistant that endpoint only: no access to the repository's files and no web search.
 
 ### One server for several clients (HTTP)
 

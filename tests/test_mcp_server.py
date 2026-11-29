@@ -18,16 +18,20 @@ from mcp.client.stdio import stdio_client                      # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = {"check_design", "preview_design", "list_samples", "export_cut_files", "buckle",
          "start_simulation", "job_status", "wait_for_job", "cancel_job", "list_jobs",
-         "list_runs", "show_run", "find_runs", "import_cut_file", "export_mesh"}
+         "list_runs", "show_run", "find_runs", "import_cut_file", "export_mesh", "read_guide"}
+STORED = {"list_samples", "list_runs", "find_runs"}           # left out by --blind
+PAGES = {"notation-short", "notation", "spec-format", "design-guide"}
 
 
-def call(fn):
+def call(fn, *flags):
+    """Start the server with flags, run fn(session) and also return the server's instructions."""
     async def main():
-        params = StdioServerParameters(command=sys.executable,
-                                       args=[str(ROOT / "mcp_server" / "server.py")], cwd=str(ROOT))
+        params = StdioServerParameters(command=sys.executable, cwd=str(ROOT),
+                                       args=[str(ROOT / "mcp_server" / "server.py"), *flags])
         async with stdio_client(params) as (read, write):
             async with ClientSession(read, write) as session:
-                await session.initialize()
+                init = await session.initialize()
+                call.instructions = init.instructions or ""
                 return await fn(session)
     return anyio.run(main)
 
@@ -44,9 +48,52 @@ def test_the_server_lists_its_tools_and_resources():
         return tools, resources, doc
     tools, resources, doc = call(go)
     assert {t.name for t in tools.tools} == TOOLS
-    assert {str(r.uri) for r in resources.resources} == {"kirismiles://notation",
-                                                         "kirismiles://spec-format"}
+    assert {str(r.uri) for r in resources.resources} == {f"kirismiles://{p}" for p in PAGES - {"design-guide"}}
     assert "KiriSMILES" in doc.contents[0].text
+    assert "notation-short" in call.instructions and "design-guide" not in call.instructions
+    assert "find_runs" in call.instructions
+
+
+@pytest.mark.parametrize("level, pages", [("none", set()),
+                                          ("notation", {"notation-short", "notation", "spec-format"}),
+                                          ("guide", PAGES)])
+def test_the_knowledge_level_sets_the_pages(level, pages):
+    async def go(s):
+        tools = {t.name for t in (await s.list_tools()).tools}
+        uris = {str(r.uri) for r in (await s.list_resources()).resources}
+        read = (await s.call_tool("read_guide", {"page": "design-guide"})) if "read_guide" in tools else None
+        return tools, uris, read
+    tools, uris, read = call(go, "--knowledge", level)
+    assert uris == {f"kirismiles://{p}" for p in pages}
+    assert ("read_guide" in tools) == bool(pages) and tools - {"read_guide"} == TOOLS - {"read_guide"}
+    assert ("design-guide" in call.instructions) == (level == "guide")
+    assert ("notation-short" in call.instructions) == (level != "none")
+    if level == "guide":
+        assert "Kirigami design guide" in text(read)
+    elif level == "notation":
+        assert "no page 'design-guide'" in text(read)
+
+
+def test_blind_leaves_out_stored_results():
+    async def go(s):
+        tools = {t.name for t in (await s.list_tools()).tools}
+        jobs = await s.call_tool("list_jobs", {})
+        status = await s.call_tool("job_status", {"job_id": "00000000"})
+        shown = await s.call_tool("show_run", {"name": "tutorial_staggered"})
+        return tools, jobs, status, shown
+    tools, jobs, status, shown = call(go, "--blind")
+    assert tools == TOOLS - STORED
+    assert jobs.content == [] or text(jobs) == "[]"                      # none of its own yet
+    assert json.loads(text(status)) == {"error": "no such job"}
+    assert text(shown) == "no run named 'tutorial_staggered'"           # it exists, but is hidden
+    assert "find_runs" not in call.instructions and "Stored results are not available" in call.instructions
+
+
+def test_an_unknown_knowledge_level_is_rejected():
+    import subprocess
+    r = subprocess.run([sys.executable, str(ROOT / "mcp_server" / "server.py"), "--knowledge", "all"],
+                       capture_output=True, text=True, cwd=str(ROOT), timeout=60)
+    assert r.returncode == 2 and "invalid choice" in r.stderr
 
 
 def test_design_tools():
