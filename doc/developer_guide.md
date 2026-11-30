@@ -2,20 +2,20 @@
 
 This chapter is for anyone who wants to read, review or extend the KiriSMILES code. It follows
 one design from a line of text to a finished simulation, names the file that handles each step,
-and suggests an order for reading the code. It describes release **v0.2.0**.
+and suggests an order for reading the code. It describes release **v0.2.1**.
 
 ## 1. The code at a glance
 
-| Part | Lines (v0.2.0) | What it is |
+| Part | Lines (v0.2.1) | What it is |
 |---|---:|---|
-| `kirigami/` | 5,750 | the library: notation, specs, meshing, plate and shell models, job queue |
-| `scripts/` | 6,600 | command line, studies of the paper, figures, MuJoCo and database tools |
-| `tests/` | 1,130 | pytest suite (no test starts a real simulation) |
-| `mcp_server/` | 520 | the MCP server for AI assistants |
-| `webapp/` | 880 | the local web app (Python server and one HTML page) |
+| `kirigami/` | 6,070 | the library: notation, specs, meshing, plate and shell models, job queue |
+| `scripts/` | 6,990 | command line, studies of the paper, figures, MuJoCo and database tools |
+| `tests/` | 1,440 | pytest suite (no test starts a real simulation) |
+| `mcp_server/` | 680 | the MCP server for AI assistants |
+| `webapp/` | 990 | the local web app (Python server and one HTML page) |
 
-About 14,300 lines of Python in total, of which about 12,100 are not blank or comments. The part
-worth learning well is smaller: the library minus the experimental `tube.py`, about 5,000
+About 15,600 lines of Python in total, of which about 13,200 are not blank or comments. The part
+worth learning well is smaller: the library minus the experimental `tube.py`, about 5,200
 lines. Most of `scripts/` are one-off studies and figure scripts that use the library.
 
 ## 2. Two places the code runs
@@ -38,7 +38,7 @@ with `docker run`, mounts the repository at `/work`, runs one command and lets t
 The results are written to `results/runs/<name>/` in the repository, where the host reads them.
 If `dolfinx` can be imported on the host (a conda install, for example), `scripts/kirigami_cli.py`
 runs the solver directly instead. The job queue behind the web app and the MCP server still
-requires Docker in v0.2.0.
+requires Docker in v0.2.1.
 
 ## 3. The flow of one design
 
@@ -136,7 +136,8 @@ database builds and figures.
 
 ## 6. Versions
 
-Releases are git tags following semantic versioning: `v0.2.0` is the version described in the
-first preprint, and `v0.1.0` the release before it. Commits between releases need no tag. A bug fix gives the next patch release
-(`v0.1.1`); new features or changed results give the next minor release (`v0.2.0`). A tag is
-never moved once published.
+Releases are git tags: `v0.1.0` was the first release, `v0.2.0` is the version described in the
+first preprint, and `v0.2.1` the current one. Commits between releases need no tag. Until the
+paper is published, every release (new features, changed results or bug fixes) is the next
+`v0.2.x`. After that, a bug fix gives the next patch release and new features or changed
+results give the next minor release. A tag is never moved once published.

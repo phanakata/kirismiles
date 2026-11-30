@@ -20,5 +20,5 @@ Where to find each topic.
 ```
 pandoc doc/developer_guide.md -o doc/developer_guide.pdf --pdf-engine=lualatex \
   -V geometry:margin=2.2cm -V fontsize=11pt -V colorlinks=true -V monofont=Consolas \
-  -V title="KiriSMILES developer guide" -V subtitle="Release v0.2.0"
+  -V title="KiriSMILES developer guide" -V subtitle="Release v0.2.1"
 ```
