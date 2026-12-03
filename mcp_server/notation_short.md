@@ -14,10 +14,14 @@ material are not part of the string. The full reference is the `kirismiles://not
 | `S1/2` | each column shifted by half a cell (staggered); `S0` keeps the columns in register |
 | `O0` | y offset of the lattice from the centre line (mm) |
 | `[V36@0,0]` | the motif: a 36 mm slit across the pull at the lattice point. Positions are fractions of the cell; several slits are joined by `;` |
-| `N20` | 20 columns, centred along the sheet; they span (N - 1) x px mm |
+| `N20` | 20 lattice columns (columns of lattice points), centred along the sheet; they span (N - 1) x px mm |
 | `E4` | drop cut pieces shorter than 4 mm (the stubs clipped at the free edges) |
 
-The lattice fills the whole width; only the columns are counted.
+The lattice fills the whole width; only the lattice columns are counted. `N` counts lattice
+columns, not columns of cuts: a slit is kept only where it lies entirely within the span of the
+lattice columns. A `V` slit at the lattice point appears in all N columns; an `H`, `D`, `A` or
+tilted slit, or one placed between lattice points, can appear in fewer (e.g.
+`P8x16S1/2O0[H12@0,0;V12@0,1/2]N9E4` has 9 columns of V slits and 7 of H slits).
 
 **Slit letters**:
 - `V`: across the pull.

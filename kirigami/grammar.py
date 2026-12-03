@@ -12,12 +12,20 @@ band of the sheet:
                  dir: H (along x), V (along y), D (45 deg), A (135 deg), or R<deg>: for
                  any other whole angle, e.g. R30:24@0,0 (the ':' ends the angle)
                  u, v: position in the cell as fractions of px and py
-  N<n>         number of lattice columns; the band spans (n - 1) * px, centred
+  N<n>         number of lattice columns (columns of lattice points, not of cuts);
+               the band spans (n - 1) * px, centred
   E<e>         trim (mm): every cut piece shorter than e is dropped (mainly the stubs clipped by the free edges)
 
 Rules that make the string a complete description: the lattice fills the
 plane; a slit is kept only if it lies entirely inside the band's x-range;
 slits are clipped to the sheet; a slit lying along a free edge is dropped.
+So N counts lattice columns, and the columns of cuts can be fewer: the copy of
+a slit at lattice column i, centred at x0 + (i + u) * px and reaching
+h = length * |cos(angle)| / 2 along x, is kept only if
+h <= (i + u) * px <= (n - 1) * px - h. A slit V...@0,v (h = 0, u = 0) fills
+all n columns; P8x16S1/2O0[H12@0,0;V12@0,1/2]N9E4 has 9 columns of V slits
+and 7 of H slits, and P7x30S1/2O0[R80:20@0,0]N10E1 (20 mm slits tilted
+10 deg from V) has the 8 columns of cuts of P7x30S1/2O0[V20@0,0]N8E1.
 
 The example above is the classic alternating pattern (b = 42, g = 3, d = 5, 18 rows);
 rotating squares (panel a, hinge t) is P{a}x{2a}S1/2O..[H{2a-t}@0,0;V{2a-t}@0,1/2].
@@ -75,7 +83,7 @@ class Design:
     shift: Fraction             # column shift, fraction of py
     offset: float               # y offset of column 0 from the centre line (mm)
     slits: tuple[Slit, ...]     # the motif's slits (none only inside a kirismiles.Lattice)
-    n: int                      # number of columns, >= 1
+    n: int                      # number of lattice columns (not columns of cuts), >= 1
     trim: float                 # cut pieces shorter than this are dropped (mm), >= 0
 
 

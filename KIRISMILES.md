@@ -254,7 +254,7 @@ A motif repeated on an oblique lattice inside a band of the sheet:
 ```
 P5x45S1/2O0[V42@0,0]N18E3
 │     │   │  │        │  └ E: edge trim, drop clipped pieces shorter than 3 mm
-│     │   │  │        └ N: 18 lattice columns, centred in the sheet
+│     │   │  │        └ N: 18 lattice columns (of lattice points, not of cuts), centred in the sheet
 │     │   │  └ motif: one slit, V(ertical, across the pull), 42 mm, at the lattice point
 │     │   └ O: y offset of the lattice (mm)
 │     └ S: each column shifted by 1/2 cell along y
@@ -267,12 +267,12 @@ P5x45S1/2O0[V42@0,0]N18E3
 | `S<s>` | column shift: column i is shifted by i·s·py along y, so `0` keeps the columns in register and `1/2` staggers them |
 | `O<o>` | y offset of column 0's lattice point from the centre line |
 | `[motif]` | pieces joined by `;` (see below) |
-| `N<n>` | number of columns. The band they fill spans (n − 1)·px and is centred in the sheet |
+| `N<n>` | number of lattice columns, i.e. columns of lattice points (not columns of cuts; see below). The band they fill spans (n − 1)·px and is centred in the sheet |
 | `E<e>` | trim: every cut piece shorter than e is dropped. In practice these are the stubs the free edges leave, but a motif piece shorter than e (a notch, say) is dropped too, so keep e below the shortest intended cut |
 
 The lattice points are at x = x₀ + i·px and y = W/2 + o + (i·s + j)·py, for columns
 i = 0 … n − 1 and every row j that reaches the sheet. Rows have no count: **the lattice fills the
-sheet across its width**, and only the number of columns is given.
+sheet across its width**, and only the number of lattice columns is given.
 
 In the figures below the orange dots are the lattice points, the dashed parallelogram is one cell
 (px across, shifted up by s·py), and the shaded strip is the band.
@@ -283,6 +283,20 @@ In the figures below the orange dots are the lattice points, the dashed parallel
 free form, but the position u, v is a **fraction of the cell**, of px and py, written as a
 fraction such as `1/2`. `V14@0,0;H6@1/2,1/2` puts a vertical slit at each lattice point and a
 horizontal one at the centre of each cell. A slit is kept only if it lies within the band.
+
+**Lattice columns and columns of cuts.** `N` counts lattice columns, the columns of lattice points,
+not the columns of cuts. The two agree for a slit across the pull at the lattice point (`V…@0,v`).
+For any other slit, the slit's copy at lattice column i lies at x = x₀ + (i + u)·px and reaches
+h = ½·length·|cos θ| along the pull (θ from the pull, so h = 0 for `V`). It is kept only if
+
+    h ≤ (i + u)·px ≤ (n − 1)·px − h,
+
+so it can appear in fewer than n columns of cuts. For example, `P7x30S1/2O0[R80:20@0,0]N8E1` has
+6 columns of cuts, since the tilted slits of the first and last lattice columns reach past the
+band; `…N10E1` gives the 8 columns of cuts of `P7x30S1/2O0[V20@0,0]N8E1`, at the same positions.
+A slit placed between lattice points, such as `V20@1/2,0`, appears in n − 1 columns of cuts. To get
+a given number of columns of cuts, choose n from this rule, and check the drawn pattern. Free-form pieces in a motif are not subject to this rule: they are
+copied whole to every lattice column.
 
 **The free edges.** Where a slit crosses a free edge it is clipped, and the piece left inside the
 sheet becomes an edge crack. These are the short cuts along the top and bottom of the alternating
@@ -364,8 +378,9 @@ P<a>x<2a>S1/2O<o>[H<2a−t>@0,0;V<2a−t>@0,1/2]N<nx+1>E<t>      o = (−W/2) mo
 ```
 
 Horizontal slits sit on one checkerboard of lattice vertices and vertical slits on the other.
-Horizontal slits on the first and last columns would reach outside the band, so they are not
-kept, which leaves the solid pads intact. For example, the panels of the rotating-squares
+Horizontal slits on the first and last lattice columns would reach outside the band, so they are
+not kept, which leaves the solid pads intact: the n = nx + 1 lattice columns hold nx + 1 columns of
+vertical slits and nx − 1 columns of horizontal slits. For example, the panels of the rotating-squares
 validation in [`BENCHMARK.md`](BENCHMARK.md) (a = 8, t = 4, nx = 8, W = 64) are
 `P8x16S1/2O0[H12@0,0;V12@0,1/2]N9E4`, and its narrower hinges change only the slit length and
 the trim: `H13`/`V13` and `E3` for t = 3, `H14`/`V14` and `E2` for t = 2.

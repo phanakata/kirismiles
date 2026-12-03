@@ -42,7 +42,8 @@ force history.
 ## 3. Staggered parallel slits: which knob does what
 
 The string is `P<d>x<b+g>S1/2O0[V<b>@0,0]N<n>E<e>`. Here b is the slit length, g the gap between
-slit ends in a column, d the spacing between columns, and n the number of columns.
+slit ends in a column, d the spacing between columns, and n the number of lattice columns (for
+these slits also the number of columns of cuts).
 
 These are power-law fits to stored runs on 120 x 60 x 0.127 mm sheets. The ranges are d 3 to
 9.5 mm, b 10 to 50 mm, g 2 to 8 mm and n 3 to 29.

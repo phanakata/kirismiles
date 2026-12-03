@@ -208,7 +208,7 @@ copy. The [motivation](KIRISMILES.md#why-a-line-notation) and the full notation 
 ```
 P5x45S1/2O0[V42@0,0]N18E3
 │     │   │  │        │  └ E: edge trim, drop clipped pieces shorter than 3 mm
-│     │   │  │        └ N: 18 lattice columns, centred in the sheet
+│     │   │  │        └ N: 18 lattice columns (of lattice points, not of cuts), centred in the sheet
 │     │   │  └ motif: one slit, V(ertical, across the pull), 42 mm, at the cell origin
 │     │   └ O: y offset of the lattice (mm)
 │     └ S: each column shifted by 1/2 cell along y
@@ -217,7 +217,9 @@ P5x45S1/2O0[V42@0,0]N18E3
 
 **The lattice form** repeats a motif. Changing one part of the string changes one feature of the
 pattern. Below, the orange dots are the lattice points, the dashed box is one cell, and the shaded
-strip is the band the columns fill.
+strip is the band the lattice columns fill. `N` counts lattice columns, not columns of cuts: a slit
+is kept only where it lies entirely within the band, so a slit that is not across the pull (`H`,
+`D`, `A`, `R<deg>:`) or sits off the lattice point can appear in fewer than N columns of cuts (see [`KIRISMILES.md`](KIRISMILES.md#lattice-form)).
 
 ![Lattice parameters: column shift, offset, number of columns, and motifs](results/kirismiles/lattice.png)
 
