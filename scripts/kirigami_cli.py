@@ -37,7 +37,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -50,6 +50,7 @@ from kirigami.argtypes import count0, positive  # noqa: E402
 
 from kirigami.provenance import IMAGE  # noqa: E402  (one place for the solver image)
 CONTAINER_PYTHONPATH = "/work:/usr/local/dolfinx-real/lib/python3.12/dist-packages:/usr/local/lib"
+CONTAINER_CACHE = "/kcache"      # XDG_CACHE_HOME in the container; any user can reach it, unlike /root
 
 
 Result = dict[str, Any]
@@ -87,6 +88,50 @@ def rel(p: Path) -> str:
         return p.as_posix()
 
 
+def _docker_rootless() -> bool:
+    """True if the Docker daemon runs rootless (it then maps the container's root to the
+    host user already); False also when Docker does not answer."""
+    try:
+        r = subprocess.run(["docker", "info", "--format", "{{json .SecurityOptions}}"],
+                           capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return "rootless" in r.stdout
+
+
+def docker_user_args(platform: str | None = None, uid: int | None = None, gid: int | None = None,
+                     rootless: bool | None = None, env: Mapping[str, str] | None = None) -> list[str]:
+    """Extra `docker run` options so that the files the solver writes into the mounted
+    folder (results/runs/, .cache/) belong to the host user.
+
+    On Linux the Docker daemon runs containers as root, so without this the run folders
+    would belong to root and could not be removed without sudo: the container runs as the
+    host user (--user uid:gid) with HOME=/tmp. Docker Desktop (Windows, macOS) and rootless
+    Docker map the files to the user themselves, so nothing is added there.
+    KIRISMILES_DOCKER_USER overrides: "uid" or "uid:gid" (numbers) runs as that user, and
+    "" or "root" adds nothing. The arguments default to this machine (for the tests)."""
+    e: Mapping[str, str] = os.environ if env is None else env
+    if "KIRISMILES_DOCKER_USER" in e:
+        v = e["KIRISMILES_DOCKER_USER"].strip()
+        if v in ("", "root"):
+            return []
+        parts = v.split(":")
+        if len(parts) > 2 or not all(p.isdigit() for p in parts):
+            raise ValueError("KIRISMILES_DOCKER_USER must be uid or uid:gid (numbers), "
+                             f"'root' or empty, not {v!r}")
+        return ["--user", v, "-e", "HOME=/tmp"]
+    platform = sys.platform if platform is None else platform
+    if not platform.startswith("linux"):
+        return []
+    if rootless is None:
+        rootless = _docker_rootless()
+    if rootless:
+        return []
+    uid = os.getuid() if uid is None else uid       # type: ignore[attr-defined,unused-ignore]  # POSIX only; Linux here
+    gid = os.getgid() if gid is None else gid       # type: ignore[attr-defined,unused-ignore]  # POSIX only; Linux here
+    return ["--user", f"{uid}:{gid}", "-e", "HOME=/tmp"]
+
+
 def log_path(args: Sequence[str]) -> Path | None:
     """results/runs/<name>/log.txt for a solver command whose second argument is the
     staged spec (stage_spec), else None."""
@@ -112,9 +157,17 @@ def in_container(args: Sequence[str], name: str | None = None, echo: bool = Fals
         cmd = [sys.executable, "-m", "kirigami.api", *args]
         env = dict(os.environ, KIRISMILES_PRINT_EVERY=str(print_every), PYTHONUNBUFFERED="1")
     except ImportError:
+        # The compiled-form cache lives in .cache/ on the host, mounted where dolfinx looks for it
+        # ($XDG_CACHE_HOME/fenics). Made here, so that Docker does not create it owned by root.
+        (ROOT / ".cache").mkdir(exist_ok=True)
+        try:
+            user = docker_user_args()
+        except ValueError as e:
+            return dict(ok=False, error=str(e))
         cmd = ["docker", "run", "--rm", "--init", "--label", "kirigami=1", "--memory", "3g",
-               *(["--name", name] if name else []),
-               "-v", f"{ROOT}:/work", "-v", f"{ROOT / '.cache'}:/root/.cache/fenics",
+               *(["--name", name] if name else []), *user,
+               "-v", f"{ROOT}:/work", "-v", f"{ROOT / '.cache'}:{CONTAINER_CACHE}/fenics",
+               "-e", f"XDG_CACHE_HOME={CONTAINER_CACHE}",
                "-w", "/work", "-e", f"PYTHONPATH={CONTAINER_PYTHONPATH}",
                "-e", "OMP_NUM_THREADS=1", "-e", "PYTHONUNBUFFERED=1",
                "-e", f"KIRISMILES_PRINT_EVERY={print_every}",

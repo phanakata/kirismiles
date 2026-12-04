@@ -95,6 +95,50 @@ def test_solver_command_prints_one_json_line(monkeypatch, tmp_path, capsys, quie
         assert "mesh: 100 triangles" in cap.err and "buckling.npz" in cap.err
 
 
+@pytest.mark.parametrize("platform, rootless, expect", [
+    ("linux", False, ["--user", "1000:1001", "-e", "HOME=/tmp"]),   # files written by the solver stay the user's
+    ("linux", True, []),                                             # rootless Docker maps them already
+    ("darwin", False, []),                                           # Docker Desktop maps them
+    ("win32", False, []),
+])
+def test_docker_user_by_platform(platform, rootless, expect):
+    assert kirigami_cli.docker_user_args(platform, 1000, 1001, rootless, env={}) == expect
+
+
+@pytest.mark.parametrize("value, expect", [
+    ("", []), ("root", []), ("1234", ["--user", "1234", "-e", "HOME=/tmp"]),
+    ("1234:5678", ["--user", "1234:5678", "-e", "HOME=/tmp"]),
+])
+def test_docker_user_override(value, expect):
+    env = {"KIRISMILES_DOCKER_USER": value}
+    assert kirigami_cli.docker_user_args("linux", 1, 1, False, env=env) == expect
+    assert kirigami_cli.docker_user_args("win32", 1, 1, False, env=env) == expect
+
+
+@pytest.mark.parametrize("value", ["paul", "1000:", "1:2:3", "-1"])
+def test_docker_user_override_is_checked(value):
+    with pytest.raises(ValueError, match="KIRISMILES_DOCKER_USER"):
+        kirigami_cli.docker_user_args("linux", 1, 1, False, env={"KIRISMILES_DOCKER_USER": value})
+
+
+def test_container_command_uses_the_user_and_the_cache(monkeypatch, tmp_path):
+    seen = {}
+    real = subprocess.Popen
+
+    def popen(cmd, **kw):
+        seen["cmd"] = cmd
+        kw.pop("env", None)
+        return real([sys.executable, "-c", FAKE_OK], **kw)
+    monkeypatch.setattr(kirigami_cli.subprocess, "Popen", popen)
+    monkeypatch.setattr(kirigami_cli, "docker_user_args", lambda: ["--user", "7:8", "-e", "HOME=/tmp"])
+    if __import__("importlib").util.find_spec("dolfinx"):
+        pytest.skip("with dolfinx on the host the solver runs without Docker")
+    assert kirigami_cli.in_container(["buckle", str(tmp_path / "spec.json")])["ok"] is True
+    cmd = seen["cmd"]
+    assert cmd[cmd.index("--user") + 1] == "7:8"
+    assert f"{kirigami_cli.ROOT / '.cache'}:/kcache/fenics" in cmd and "XDG_CACHE_HOME=/kcache" in cmd
+
+
 def test_kirismiles_command_runs_the_cli(monkeypatch, capsys):
     from kirigami import cli
     monkeypatch.setattr(sys, "argv", ["kirismiles", "validate", "specs/alternating.json"])

@@ -75,10 +75,22 @@ to help.
 
 The solver and everything it depends on, FEniCSx, PETSc, SLEPc, MUMPS and gmsh, live inside the
 Docker image, so there is nothing to compile. Writing, checking and drawing designs work without
-Docker. The code is developed and tested with Python 3.13 on Windows, with Docker Desktop.
+Docker. The code is developed with Python 3.13 on Windows and Docker Desktop; the tests also pass
+on Linux (Ubuntu 24.04, Python 3.12). No environment variables need to be set on any system.
 
 **Memory.** The command line gives each simulation container up to 3 GB, so give Docker at
 least 4 GB (Docker Desktop: *Settings → Resources*).
+
+**Linux and macOS.** The same steps work; use `python3` where `python` is not found.
+- The solver image is built for both Intel/AMD and ARM processors, so Apple Silicon Macs run it
+  natively.
+- On Linux, Docker runs containers as root, so the solver container is started as you
+  (`--user` with your user and group id) and the files it writes in `results/runs/` and `.cache/`
+  stay yours. Docker Desktop (macOS, Windows) and rootless Docker already map the files to you, so
+  nothing is added there. To choose the user yourself, set `KIRISMILES_DOCKER_USER` to `uid` or
+  `uid:gid`, or to `root` for Docker's default.
+- To use Docker without `sudo` on Linux, add yourself to the `docker` group
+  (`sudo usermod -aG docker $USER`, then log in again).
 
 ### Steps
 
@@ -188,8 +200,8 @@ you; the spec's `name` sets the output folder `results/runs/<name>/`. Stored res
 the geometry key of the design, not by the file name.
 
 Simulations start their own container. To run one of the scripts in `scripts/` that need the
-solver yourself, use `./run.sh`, which starts the same image with this folder mounted
-(macOS and Linux, or Git Bash on Windows):
+solver yourself, use `./run.sh`, which starts the same image with this folder mounted, as the
+same user as the command line (macOS and Linux, or Git Bash on Windows):
 
 ```bash
 ./run.sh python3 scripts/single_cut_buckling.py
@@ -461,7 +473,9 @@ first.
 
 **Setting it up (once).**
 
-1. Install the MCP Python package: `pip install "mcp>=2.3,<3"`.
+1. Install the MCP Python package: `pip install "mcp>=2.3,<3"`. The repository's `.mcp.json`
+   starts the server with `python`, so start `claude` from a terminal where the `.venv` is active
+   (on macOS and Linux a plain `python` may not exist outside it).
 2. Start Docker Desktop if you want simulations. Checking and drawing designs work without it.
 3. Run `claude` in this repository. It finds the server through the repository's `.mcp.json` and
    asks you to approve "kirismiles": choose yes. Typing `/mcp` shows the server and its tools;
