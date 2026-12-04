@@ -76,33 +76,86 @@ to help.
 The solver and everything it depends on, FEniCSx, PETSc, SLEPc, MUMPS and gmsh, live inside the
 Docker image, so there is nothing to compile. Writing, checking and drawing designs work without
 Docker. The code is developed with Python 3.13 on Windows and Docker Desktop; the tests also pass
-on Linux (Ubuntu 24.04, Python 3.12). No environment variables need to be set on any system.
+on Linux (Ubuntu 24.04, Python 3.12).
 
 **Memory.** The command line gives each simulation container up to 3 GB, so give Docker at
 least 4 GB (Docker Desktop: *Settings → Resources*).
 
-**Linux and macOS.** The same steps work; use `python3` where `python` is not found.
-- The solver image is built for both Intel/AMD and ARM processors, so Apple Silicon Macs run it
-  natively.
-- On Linux, Docker runs containers as root, so the solver container is started as you
-  (`--user` with your user and group id) and the files it writes in `results/runs/` and `.cache/`
-  stay yours. Docker Desktop (macOS, Windows) and rootless Docker already map the files to you, so
-  nothing is added there. To choose the user yourself, set `KIRISMILES_DOCKER_USER` to `uid` or
-  `uid:gid`, or to `root` for Docker's default.
-- To use Docker without `sudo` on Linux, add yourself to the `docker` group
-  (`sudo usermod -aG docker $USER`, then log in again).
+No environment variables need to be set. Pick the steps for your system below; after them, every
+command in this README is the same on all three.
 
 ### Steps
 
-```bash
-git clone https://github.com/phanakata/kirismiles.git
-cd kirismiles
-python -m venv .venv
-source .venv/bin/activate              # Windows: .venv\Scripts\activate
-pip install -e .                       # the dependencies and the `kirismiles` command
-pip install -e ".[dev]"                # optional: tests, MCP server, database records, lint, types
-docker pull dolfinx/dolfinx:v0.9.0     # optional: otherwise the first simulation pulls it
-```
+**Windows 10 or 11**
+
+1. Install [Python 3](https://www.python.org/downloads/) (tick *Add python.exe to PATH* in the
+   installer), [Git for Windows](https://git-scm.com/download/win) (it also brings Git Bash, for
+   `./run.sh`) and [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/).
+   Start Docker Desktop.
+2. In PowerShell:
+
+   ```powershell
+   git clone https://github.com/phanakata/kirismiles.git
+   cd kirismiles
+   python -m venv .venv
+   .venv\Scripts\Activate.ps1             # Command Prompt: .venv\Scripts\activate.bat
+   pip install -e .                       # the dependencies and the `kirismiles` command
+   pip install -e ".[dev]"                # optional: tests, MCP server, database records, lint, types
+   docker pull dolfinx/dolfinx:v0.9.0     # optional: otherwise the first simulation pulls it
+   ```
+
+   If PowerShell refuses to run `Activate.ps1` ("running scripts is disabled"), allow it once
+   for your account with `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`. In Git Bash the
+   activation line is `source .venv/Scripts/activate`.
+
+**macOS (Apple Silicon or Intel)**
+
+1. Install Python 3 ([python.org](https://www.python.org/downloads/macos/) or
+   `brew install python`), Git (`xcode-select --install` brings it) and
+   [Docker Desktop for Mac](https://docs.docker.com/desktop/setup/install/mac-install/), for your
+   chip. Start Docker Desktop. The solver image is built for both Intel and Apple chips, so it
+   runs natively on either.
+2. In Terminal:
+
+   ```bash
+   git clone https://github.com/phanakata/kirismiles.git
+   cd kirismiles
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -e .                       # the dependencies and the `kirismiles` command
+   pip install -e ".[dev]"                # optional: tests, MCP server, database records, lint, types
+   docker pull dolfinx/dolfinx:v0.9.0     # optional: otherwise the first simulation pulls it
+   ```
+
+   Inside the activated `.venv`, `python` works as well as `python3`.
+
+**Linux**
+
+1. Install Python 3 with its `venv` module, and Git. On Debian or Ubuntu:
+   `sudo apt install python3 python3-venv git`. Install [Docker Engine](https://docs.docker.com/engine/install/)
+   (or Docker Desktop for Linux), and to use it without `sudo` add yourself to the `docker` group:
+   `sudo usermod -aG docker $USER`, then log out and in again.
+2. In a terminal:
+
+   ```bash
+   git clone https://github.com/phanakata/kirismiles.git
+   cd kirismiles
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -e .                       # the dependencies and the `kirismiles` command
+   pip install -e ".[dev]"                # optional: tests, MCP server, database records, lint, types
+   docker pull dolfinx/dolfinx:v0.9.0     # optional: otherwise the first simulation pulls it
+   ```
+
+   Docker Engine runs containers as root, so the solver container is started as you (`--user`
+   with your user and group id), and the files it writes in `results/runs/` and `.cache/` stay
+   yours. Rootless Docker and Docker Desktop map the files to you already, so nothing is added
+   there. To choose the user yourself, set `KIRISMILES_DOCKER_USER` to `uid` or `uid:gid`, or to
+   `root` for Docker's default.
+
+**All systems.** Check the install with `kirismiles validate specs/alternating.json` (it prints a
+line with `"ok": true`) and Docker with `docker run --rm hello-world`. To use the `.venv` in a new
+terminal later, run the activation line again from the `kirismiles` folder.
 
 `pip install -r requirements.txt` still works too; then use `python scripts/kirigami_cli.py`
 wherever this README writes `kirismiles`.
