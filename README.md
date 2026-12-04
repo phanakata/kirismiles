@@ -1,6 +1,7 @@
 # 切り😊 KiriSMILES
 
 [![tests](https://github.com/phanakata/kirismiles/actions/workflows/tests.yml/badge.svg)](https://github.com/phanakata/kirismiles/actions/workflows/tests.yml)
+[![arXiv](https://img.shields.io/badge/arXiv-2612.00034-b31b1b.svg)](https://arxiv.org/abs/2612.00034)
 
 **An open-source effort to lay down the infrastructure for kirigami informatics.**
 
@@ -609,9 +610,26 @@ open-source companion to that work, and is developed in the open. Contributors a
 
 ## Citing
 
-There is no KiriSMILES paper yet. Until there is, please cite this repository
-(<https://github.com/phanakata/kirismiles>) and, for the benchmark, Dias *et al.*,
-*Soft Matter* **13**, 9087 (2017).
+If you use KiriSMILES, please cite the paper:
+
+> P. Z. Hanakata, *KiriSMILES: a line notation and open platform for kirigami design,
+> simulation, and AI agents*, [arXiv:2612.00034](https://arxiv.org/abs/2612.00034) (2026).
+
+```bibtex
+@misc{hanakata2026kirismiles,
+  title         = {{KiriSMILES}: a line notation and open platform for kirigami design,
+                   simulation, and {AI} agents},
+  author        = {Hanakata, Paul Z.},
+  year          = {2026},
+  eprint        = {2612.00034},
+  archivePrefix = {arXiv},
+  primaryClass  = {cond-mat.soft},
+  url           = {https://arxiv.org/abs/2612.00034}
+}
+```
+
+GitHub's "Cite this repository" button gives the same reference (from `CITATION.cff`). For the
+actuator benchmark, please also cite Dias *et al.*, *Soft Matter* **13**, 9087 (2017).
 
 ## References
 

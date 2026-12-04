@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use KiriSMILES, please cite the paper below."
+title: "KiriSMILES"
+type: software
+authors:
+  - family-names: Hanakata
+    given-names: Paul Z.
+repository-code: "https://github.com/phanakata/kirismiles"
+license: MIT
+version: 0.2.1
+date-released: 2026-11-29
+preferred-citation:
+  type: article
+  title: "KiriSMILES: a line notation and open platform for kirigami design, simulation, and AI agents"
+  authors:
+    - family-names: Hanakata
+      given-names: Paul Z.
+  year: 2026
+  journal: "arXiv preprint"
+  identifiers:
+    - type: other
+      value: "arXiv:2612.00034"
+  url: "https://arxiv.org/abs/2612.00034"
